@@ -1,5 +1,6 @@
-# Fedora-Hybrid-Grafik-Setup-Intel-NVIDIA-
-Dieses Setup sorgt dafür, dass der GNOME-Desktop (`gnome-shell`), Browser und Alltags-Apps dauerhaft auf der sparsamen **Intel-Grafikkarte** laufen, während die **NVIDIA-GPU** im Leerlauf (`P8`) ruht und nur bei Spielen oder 3D-Apps aktiv wird.
+# Fedora Hybrid-Grafik-Setup (Intel + NVIDIA)
+Dieses Setup sorgt dafür, dass der GNOME-Desktop (`gnome-shell`), Browser und Alltags-Apps dauerhaft auf der sparsamen **Intel-Grafikkarte** laufen, während die **NVIDIA-GPU** im Leerlauf komplett in den Tiefschlaf (`suspended` / `0 W`) wechselt und nur bei Spielen oder 3D-Apps aktiv wird.
+
 ## 1. Hardware & Anschlüsse prüfen
 Prüfen, welche GPUs erkannt werden und über welche Karte das interne Display (`eDP`) läuft:
 ```bash
@@ -15,7 +16,6 @@ Weist GNOME dauerhaft die Intel-GPU (`0000:00:02.0`) als primäre Grafikkarte zu
 ```bash
 printf 'SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNELS=="0000:00:02.0", TAG+="mutter-device-preferred-primary"\n' | sudo tee /etc/udev/rules.d/99-mutter-primary-gpu.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger
-
 ```
 *(Falls die Intel-GPU auf einem anderen System eine andere PCI-ID hat, diese vorher mit `lspci` prüfen).*
 
@@ -40,26 +40,33 @@ glxinfo | grep "OpenGL renderer"
 ```
 *(Erwartete Ausgabe: `Mesa Intel(R) Graphics ...`)*
 
-**C) Prüfen, ob die NVIDIA-Karte im Leerlauf ruht:**
+**C) Prüfen, ob die NVIDIA-Karte schläft (ohne sie durch `nvidia-smi` aufzuwecken):**
 ```bash
-nvidia-smi
+cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status
 ```
-*(Erwartung: Firefox & Terminal tauchen nicht mehr auf, `gnome-shell` belegt maximal `1–4 MiB`, Zustand ist `P8` bei minimaler Wattzahl).*
+*(Erwartete Ausgabe im Leerlauf: `suspended`)*
 
 ---
 
-## 4. Optional: Runtime D3 (Tiefschlaf der NVIDIA-GPU) testen
-Prüfen, ob das Mainboard/BIOS den kompletten Schlafmodus (0 Watt) unterstützt:
-```bash
-cat /proc/driver/nvidia/gpus/*/power
-```
-* **Aktivieren (falls unterstützt):**
+## 4. Runtime D3 (Tiefschlaf der NVIDIA-GPU mit 0 Watt) aktivieren
+Aktiviert feingranulares Runtime D3 und verhindert durch `omit_drivers`, dass der NVIDIA-Treiber im frühen `initramfs` vor dem Lenovo-BIOS lädt (löst den Cold-Boot-Bug):
+
+* **Aktivieren:**
   ```bash
-  echo 'options nvidia "NVreg_DynamicPowerManagement=0x02"' | sudo tee /etc/modprobe.d/nvidia-power.conf && sudo dracut --force && reboot
+  echo 'options nvidia NVreg_DynamicPowerManagement=0x02' | sudo tee /etc/modprobe.d/nvidia-pm.conf
+  echo 'omit_drivers+=" nvidia nvidia-drm nvidia-modeset nvidia-uvm "' | sudo tee /etc/dracut.conf.d/nvidia-omit.conf
+  sudo systemctl enable --now nvidia-persistenced.service nvidia-powerd.service
+  sudo dracut --force && poweroff
   ```
-* **Rückgängig machen (falls `Not supported` angezeigt wird):**
+* **Status prüfen (nach dem Einschalten):**
   ```bash
-  sudo rm -f /etc/modprobe.d/nvidia-power.conf && sudo dracut --force && reboot
+  cat /proc/driver/nvidia/gpus/*/power | head -n 4
+  ```
+  *(Erwartung: `Runtime D3 status: Enabled (fine-grained)` und `Video Memory: Off`)*
+* **Rückgängig machen (falls nötig):**
+  ```bash
+  sudo rm -f /etc/modprobe.d/nvidia-pm.conf /etc/dracut.conf.d/nvidia-omit.conf
+  sudo dracut --force && reboot
   ```
 
 ---
@@ -75,13 +82,13 @@ sudo fwupdmgr update
 ---
 
 ## 6. Akku- & Stromverbrauch prüfen
-* **NVIDIA GPU Verbrauch:**
+* **GPU-Schlafzustand (ohne Aufwecken):**
   ```bash
-  nvidia-smi --query-gpu=power.draw --format=csv,noheader
+  cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status
   ```
+  *(Bei `suspended` verbraucht die NVIDIA-GPU `0 W`.)*
 * **Gesamter Laptop (im Akkubetrieb ohne Netzteil):**
-```bash
-awk -F= '/STATUS/{s=$2} /POWER_NOW/{p=$2} END {printf "%s: %.2f W\n", s, p/1000000}' /sys/class/power_supply/BAT*/uevent
-
+  ```bash
+  awk -F= '/STATUS/{s=\$2} /POWER_NOW/{p=\$2} END {printf "%s: %.2f W\n", s, p/1000000}' /sys/class/power_supply/BAT*/uevent
   ```
-  *(Hinweis: Bei Lenovo-Laptops mit aktivem 80-%-Ladelimit/Conservation Mode zeigt der Sensor bis ca. 75 % Akkustand oft `0.00 W` an).*
+  *(Hinweis: Bei Lenovo-Laptops mit aktivem 80-%-Ladelimit/Conservation Mode zeigt der Sensor am Netzteil bis ca. 75 % Akkustand oft `0.00 W` an).*
