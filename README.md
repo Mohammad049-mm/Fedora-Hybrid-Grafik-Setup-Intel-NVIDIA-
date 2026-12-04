@@ -13,10 +13,9 @@ grep . /sys/class/drm/card*-*/status
 ## 2. Updatesichere udev-Regel für GNOME (Mutter) einrichten
 Weist GNOME dauerhaft die Intel-GPU (`0000:00:02.0`) als primäre Grafikkarte zu – unabhängig davon, ob sie als `card0` oder `card1` erkannt wird:
 ```bash
-printf 'SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNELS=="0000:00:02.0", TAG+="mutter-device-preferred-primary"
-SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNELS=="0000:01:00.0", TAG+="mutter-device-ignore"
-' | sudo tee /etc/udev/rules.d/99-mutter-primary-gpu.rules
-sudo dracut --force
+printf 'SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_minor", KERNELS=="0000:00:02.0", TAG+="mutter-device-preferred-primary"\n' | sudo tee /etc/udev/rules.d/99-mutter-primary-gpu.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+
 ```
 *(Falls die Intel-GPU auf einem anderen System eine andere PCI-ID hat, diese vorher mit `lspci` prüfen).*
 
