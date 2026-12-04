@@ -81,7 +81,7 @@ sudo fwupdmgr update
   nvidia-smi --query-gpu=power.draw --format=csv,noheader
   ```
 * **Gesamter Laptop (im Akkubetrieb ohne Netzteil):**
-  ```bash
+```bash
 awk -F= '/STATUS/{s=$2} /POWER_NOW/{p=$2} END {printf "%s: %.2f W\n", s, p/1000000}' /sys/class/power_supply/BAT*/uevent
 
   ```
